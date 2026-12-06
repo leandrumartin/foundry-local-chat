@@ -319,7 +319,7 @@ class FoundryManager:
             self._pending_request = Request()
         assert self._pending_request is not None
 
-        for message in history:
+        for message in self._cleaned_history(history):
             self._pending_request.add_item(
                 MessageItem(
                     role=role_map.get(message["role"], MessageRole.NONE),
