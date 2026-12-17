@@ -136,7 +136,7 @@ class FoundryManager:
         # Stream the response token by token
         self._sessions[session_hash].set_streaming(True)
 
-        with (self._pending_requests.get(session_hash, Request())) as request:
+        with (self._pending_requests.pop(session_hash, Request())) as request:
             for message in history:
                 request.add_item(
                     MessageItem(
@@ -185,8 +185,6 @@ class FoundryManager:
                     self._sessions[session_hash].set_options(RequestOptions(tool_choice=ToolChoice.AUTO))
 
                 yield {"type": "tool_call_list", "content": tool_calls}
-
-        self._pending_requests[session_hash] = Request()
 
     def unload_model(self, model_name: str) -> None:
         """Unload a model from memory. If the model is not loaded, does nothing."""
@@ -237,7 +235,7 @@ class FoundryManager:
         if session_hash not in self._active_models:
             raise ValueError("No model is currently loaded. Please load a model first.")
         self._sessions[session_hash] = ChatSession(self._active_models[session_hash])
-        self._pending_requests[session_hash] = Request()
+        self._pending_requests.pop(session_hash, None)
         self.restore_settings(session_hash)
 
     def restore_settings(self, session_hash: str):
