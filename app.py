@@ -58,7 +58,7 @@ def get_runtime(request: gr.Request):
         initialize_runtime(request)
     return runtime_store[request.session_hash]
 
-def load_model(model_name: str, session: SessionContext, request: gr.Request, retain: bool = False):
+def load_model(request: gr.Request, session: SessionContext, model_name: str, retain: bool = False):
     """Load a model into memory. If retain is False, unloads all other models except the one being loaded."""
     assert request.session_hash is not None
     session.rebuild_history = False
@@ -110,7 +110,8 @@ def add_chunk_to_history(history: list[gr.MessageDict | gr.ChatMessage], chunk, 
 
     return history, chunk["type"]
 
-def get_model_response(history: list[gr.MessageDict | gr.ChatMessage], session: SessionContext, enabled_tools: list[str], user_role: str, request: gr.Request, tool_results: list[dict] | None = None):
+def get_model_response(request: gr.Request, session: SessionContext, history: list[gr.MessageDict | gr.ChatMessage],
+                       enabled_tools: list[str], user_role: str, tool_results: list[dict] | None = None):
     """Get a response from the currently loaded model based on transformed user input and any conversation history that needs to be restored.
     """
     runtime = get_runtime(request)
@@ -208,14 +209,14 @@ def get_model_response(history: list[gr.MessageDict | gr.ChatMessage], session: 
 
         # Get a new response from the model after the tool calls
         if not runtime.stop_event.is_set():
-            yield from get_model_response(history, session, enabled_tools, user_role, request, tool_results=new_tool_results)  # AUTO overrides REQUIRED so it's not stuck in an infinite loop of tool calls
+            yield from get_model_response(request, session, history, enabled_tools, user_role, tool_results=new_tool_results)
 
 def stop_generation(request: gr.Request):
     """Stop the model generation process."""
     runtime = get_runtime(request)
     runtime.stop_event.set()
 
-def store_user_input_and_clear(user_input: dict[str, list] | str, session: SessionContext, request: gr.Request):
+def store_user_input_and_clear(session: SessionContext, user_input: dict[str, list] | str):
     """Store the user input for later use. In the case of multimodal input, only the text portion is stored.
     Returns an empty string to clear the input field in the UI."""
     if isinstance(user_input, str):
@@ -229,12 +230,12 @@ def update_conversation_history(request: gr.Request):
     runtime = get_runtime(request)
     return runtime.history_manager.update_conversation_history()
 
-def update_current_conversation(history, request: gr.Request):
+def update_current_conversation(request: gr.Request, history):
     """Update the current conversation in the UI."""
     runtime = get_runtime(request)
     runtime.history_manager.update_current_conversation(history)
 
-def load_new_conversation(session: SessionContext, request: gr.Request):
+def load_new_conversation(request: gr.Request, session: SessionContext):
     """Load a new conversation in the UI."""
     assert request.session_hash is not None
     runtime = get_runtime(request)
@@ -242,7 +243,7 @@ def load_new_conversation(session: SessionContext, request: gr.Request):
     session.rebuild_history = False
     return runtime.history_manager.load_new_conversation()
 
-def load_previous_conversation(index: int, session: SessionContext, request: gr.Request):
+def load_previous_conversation(request: gr.Request, session: SessionContext, index: int):
     """Load a previous conversation from the history in the UI."""
     assert request.session_hash is not None
     runtime = get_runtime(request)
@@ -276,12 +277,12 @@ def toggle_tool_support(request: gr.Request):
         )
     )
 
-def update_tool_choice(tool_choice: str, request: gr.Request):
+def update_tool_choice(request: gr.Request, tool_choice: str):
     """Update the tool choice setting for the current session."""
     assert request.session_hash is not None
     manager.update_tool_choice(request.session_hash, tool_choice)
 
-def update_available_tools(available_tools: list[str], request: gr.Request):
+def update_available_tools(request: gr.Request, available_tools: list[str]):
     """Update the available tools for the current session."""
     assert request.session_hash is not None
     manager.update_available_tools(request.session_hash, [json.loads(tool) for tool in available_tools])
@@ -366,7 +367,7 @@ def main():
 
             model_select.change(
                 load_model,
-                inputs=[model_select, session_state, retain_checkbox],
+                inputs=[session_state, model_select, retain_checkbox],
                 outputs=[loaded_models_list]
             ).then(
                 lambda: "",
@@ -382,7 +383,7 @@ def main():
 
             submit_event = chat_input.submit(
                 store_user_input_and_clear,
-                inputs=[chat_input, session_state],
+                inputs=[session_state, chat_input],
                 outputs=[chat_input, session_state],
                 queue=True,
             ).then(
@@ -392,7 +393,7 @@ def main():
                 queue=True,
             ).then(
                 get_model_response,
-                inputs=[chatbot, session_state, enabled_tools, role_choice],
+                inputs=[session_state, chatbot, enabled_tools, role_choice],
                 outputs=[chatbot],
                 queue=True,
             ).then(
@@ -444,7 +445,7 @@ def main():
                 queue=True,
             ).then(
                 load_previous_conversation,
-                [chat_history_dataset, session_state],
+                [session_state, chat_history_dataset],
                 [chatbot],
                 queue=True,
                 show_progress="hidden",
@@ -471,7 +472,7 @@ def main():
             queue=True,
         ).then(
             load_model,
-            inputs=[model_select, session_state, retain_checkbox],
+            inputs=[session_state, model_select, retain_checkbox],
             outputs=[loaded_models_list],
             queue=True,
         ).then(
