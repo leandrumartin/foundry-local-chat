@@ -143,7 +143,7 @@ def get_model_response(history: list[gr.MessageDict | gr.ChatMessage], session: 
             history_to_pass = []
 
     if user_role != "user":
-        manager.add_message_without_responding(history_to_pass)
+        manager.add_message_without_responding(history_to_pass, request.session_hash)
         return
 
     tool_calls = []
