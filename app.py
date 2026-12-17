@@ -208,7 +208,7 @@ def get_model_response(history: list[gr.MessageDict | gr.ChatMessage], session: 
 
         # Get a new response from the model after the tool calls
         if not runtime.stop_event.is_set():
-            yield from get_model_response(history, session, enabled_tools, request, tool_results=new_tool_results)  # AUTO overrides REQUIRED so it's not stuck in an infinite loop of tool calls
+            yield from get_model_response(history, session, enabled_tools, user_role, request, tool_results=new_tool_results)  # AUTO overrides REQUIRED so it's not stuck in an infinite loop of tool calls
 
 def stop_generation(request: gr.Request):
     """Stop the model generation process."""
