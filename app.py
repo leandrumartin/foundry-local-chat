@@ -138,7 +138,7 @@ def get_model_response(request: gr.Request, session: SessionContext, history: li
         if user_role in ["system", "developer"]:
             history.append(gr.ChatMessage(
                 role="user",
-                content=f"{user_input_object['content']}",
+                content=user_input_object['content'],
                 metadata={"title": f"{user_role.capitalize()} message", "status": "done"}
             ))
 
