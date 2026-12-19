@@ -111,7 +111,7 @@ def add_chunk_to_history(history: list[gr.MessageDict | gr.ChatMessage], chunk, 
     return history, chunk["type"]
 
 def get_model_response(request: gr.Request, session: SessionContext, history: list[gr.MessageDict | gr.ChatMessage],
-                       enabled_tools: list[str], tool_results: list[dict] | None = None):
+                       enabled_tools: list[str], user_role: str, tool_results: list[dict] | None = None):
     """Get a response from the currently loaded model based on transformed user input and any conversation history that needs to be restored.
     """
     runtime = get_runtime(request)
@@ -127,12 +127,22 @@ def get_model_response(request: gr.Request, session: SessionContext, history: li
 
     user_input_object = None
     if session.pending_user_input != "":
-        user_input_object = {"role": "user", "content": session.pending_user_input}
+        user_input_object = {"role": user_role, "content": session.pending_user_input}
         history.append(user_input_object)
         session.pending_user_input = ""
-        yield history
 
-    print("Model response: ", end="", flush=True)
+        # If the user role is "system" or "developer," the message normally wouldn't be displayed in the UI. So, we add
+        #  another message with "user" role but collapsed with the role in the metadata so that it can be displayed in
+        #  the UI. Adding this in the metadata also makes it easy to remove these messages where needed in certain
+        #  contexts.
+        if user_role in ["system", "developer"]:
+            history.append(gr.ChatMessage(
+                role="user",
+                content=f"{user_input_object['content']}",
+                metadata={"title": f"{user_role.capitalize()} message", "status": "done"}
+            ))
+
+        yield history
 
     if session.rebuild_history:
         history_to_pass = history
@@ -142,6 +152,12 @@ def get_model_response(request: gr.Request, session: SessionContext, history: li
             history_to_pass = [user_input_object]
         else:
             history_to_pass = []
+
+    if user_role != "user":
+        manager.add_message_without_responding(history_to_pass, request.session_hash)
+        return
+
+    print("Model response: ", end="", flush=True)
 
     tool_calls = []
     last_chunk_type = None
@@ -205,8 +221,7 @@ def get_model_response(request: gr.Request, session: SessionContext, history: li
 
         # Get a new response from the model after the tool calls
         if not runtime.stop_event.is_set():
-            yield from get_model_response(request, session, history, enabled_tools,
-                                          tool_results=new_tool_results)  # AUTO overrides REQUIRED so it's not stuck in an infinite loop of tool calls
+            yield from get_model_response(request, session, history, enabled_tools, user_role, tool_results=new_tool_results)
 
 def stop_generation(request: gr.Request):
     """Stop the model generation process."""
@@ -331,12 +346,21 @@ def main():
                     reasoning_tags=[("<think>", "</think>")],
                     )
 
-                chat_input = gr.MultimodalTextbox(
-                    interactive=True,
-                    submit_btn=True,
-                    stop_btn=True,
-                    placeholder="Ask anything...",
-                )
+                with gr.Row():
+                    role_choice = gr.Dropdown(
+                        label="Role",
+                        choices=["user", "system", "developer"],
+                        value="user",
+                        scale=1
+                    )
+
+                    chat_input = gr.MultimodalTextbox(
+                        interactive=True,
+                        submit_btn=True,
+                        stop_btn=True,
+                        placeholder="Ask anything...",
+                        scale=5
+                    )
             with gr.Column(scale=1, min_width=100):
                 gr.Markdown("### Tools")
 
@@ -381,7 +405,7 @@ def main():
                 queue=True,
             ).then(
                 get_model_response,
-                inputs=[session_state, chatbot, enabled_tools],
+                inputs=[session_state, chatbot, enabled_tools, role_choice],
                 outputs=[chatbot],
                 queue=True,
             ).then(

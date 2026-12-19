@@ -40,6 +40,7 @@ class FoundryManager:
         self._session_settings: dict[str, dict] = {}
         self._manager: FoundryLocalManager = self._get_initialized_manager()
         self.loaded_model_names: list[str] = []
+        self._pending_requests: dict[str, Request] = {}
 
     def _get_initialized_manager(self) -> FoundryLocalManager:
         """Initialize the FoundryLocalManager with the application configuration. Load all execution providers, print
@@ -135,7 +136,7 @@ class FoundryManager:
         # Stream the response token by token
         self._sessions[session_hash].set_streaming(True)
 
-        with Request() as request:
+        with (self._pending_requests.pop(session_hash, Request())) as request:
             for message in history:
                 request.add_item(
                     MessageItem(
@@ -211,8 +212,14 @@ class FoundryManager:
                 self.loaded_model_names.remove(model_name)
 
     def _cleaned_history(self, history: list[dict]) -> list[dict[str, str]]:
-        """Clean the conversation history by replacing the 'content' fields containing dictionaries with their 'text'
-        values. This ensures that the history is in the correct format for the model to process."""
+        """Clean the conversation history to ensure that the history is in the correct format for the model to process.
+        This is done by:
+        
+        - replacing the 'content' fields containing dictionaries with their 'text'values
+        - removing entries with metadata containing `"title": "System message"` or `"title": "Developer message"` as
+          these are meant only for the UI
+
+        """
 
         cleaned_history = []
         for entry in history:
@@ -220,6 +227,8 @@ class FoundryManager:
                 cleaned_entry = entry
             else:
                 # Other possible format is list[dict], i.e. [{"type": "text", "text": "some text"}]
+                if entry.get("metadata") and entry["metadata"].get("title") in ["System message", "Developer message"]:
+                    continue
                 text_content = entry["content"][0].get("text", "")
                 cleaned_entry = {
                     "role": entry.get("role", ""),
@@ -234,6 +243,7 @@ class FoundryManager:
         if session_hash not in self._active_models:
             raise ValueError("No model is currently loaded. Please load a model first.")
         self._sessions[session_hash] = ChatSession(self._active_models[session_hash])
+        self._pending_requests.pop(session_hash, None)
         self.restore_settings(session_hash)
 
     def restore_settings(self, session_hash: str):
@@ -245,12 +255,11 @@ class FoundryManager:
 
     def unload_session(self, session_hash: str) -> None:
         """Unload the chat session for the given session hash. Does not unload the model itself."""
-        if session_hash in self._sessions:
-            del self._sessions[session_hash]
-            del self._active_models[session_hash]
-            del self._active_model_names[session_hash]
-        if session_hash in self._session_settings:
-            del self._session_settings[session_hash]
+        self._sessions.pop(session_hash, None)
+        self._active_models.pop(session_hash, None)
+        self._active_model_names.pop(session_hash, None)
+        self._session_settings.pop(session_hash, None)
+        self._pending_requests.pop(session_hash, None)
 
     def get_active_model(self, session_hash: str) -> IModel|None:
         """Get the name of the currently active model for the given session hash. Returns None if no model is active."""
@@ -306,3 +315,19 @@ class FoundryManager:
                         print(f"Error adding tool definition for {tool['name']}: {e}")
 
             self._session_settings[session_hash]["available_tools"] = available_tools
+
+    def add_message_without_responding(self, history: list[dict], session_hash: str) -> None:
+        """Add a message to the chat session without generating a response."""
+
+        # Add a message to a pending Request. It does not need to actually be added to the session until the request is
+        #  processed and a response is generated, so we don't actually add it to the session here.
+        if self._pending_requests.get(session_hash) is None:
+            self._pending_requests[session_hash] = Request()
+
+        for message in self._cleaned_history(history):
+            self._pending_requests[session_hash].add_item(
+                MessageItem(
+                    role=role_map.get(message["role"], MessageRole.NONE),
+                    content=message["content"]
+                )
+            )
