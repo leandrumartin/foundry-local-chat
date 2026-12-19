@@ -212,8 +212,14 @@ class FoundryManager:
                 self.loaded_model_names.remove(model_name)
 
     def _cleaned_history(self, history: list[dict]) -> list[dict[str, str]]:
-        """Clean the conversation history by replacing the 'content' fields containing dictionaries with their 'text'
-        values. This ensures that the history is in the correct format for the model to process."""
+        """Clean the conversation history to ensure that the history is in the correct format for the model to process.
+        This is done by:
+        
+        - replacing the 'content' fields containing dictionaries with their 'text'values
+        - removing entries with metadata containing `"title": "System message"` or `"title": "Developer message"` as
+          these are meant only for the UI
+
+        """
 
         cleaned_history = []
         for entry in history:
@@ -221,6 +227,8 @@ class FoundryManager:
                 cleaned_entry = entry
             else:
                 # Other possible format is list[dict], i.e. [{"type": "text", "text": "some text"}]
+                if entry.get("metadata") and entry["metadata"].get("title") in ["System message", "Developer message"]:
+                    continue
                 text_content = entry["content"][0].get("text", "")
                 cleaned_entry = {
                     "role": entry.get("role", ""),

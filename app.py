@@ -130,9 +130,19 @@ def get_model_response(request: gr.Request, session: SessionContext, history: li
         user_input_object = {"role": user_role, "content": session.pending_user_input}
         history.append(user_input_object)
         session.pending_user_input = ""
-        yield history
 
-    print("Model response: ", end="", flush=True)
+        # If the user role is "system" or "developer," the message normally wouldn't be displayed in the UI. So, we add
+        #  another message with "user" role but collapsed with the role in the metadata so that it can be displayed in
+        #  the UI. Adding this in the metadata also makes it easy to remove these messages where needed in certain
+        #  contexts.
+        if user_role in ["system", "developer"]:
+            history.append(gr.ChatMessage(
+                role="user",
+                content=f"{user_input_object['content']}",
+                metadata={"title": f"{user_role.capitalize()} message", "status": "done"}
+            ))
+
+        yield history
 
     if session.rebuild_history:
         history_to_pass = history
@@ -146,6 +156,8 @@ def get_model_response(request: gr.Request, session: SessionContext, history: li
     if user_role != "user":
         manager.add_message_without_responding(history_to_pass, request.session_hash)
         return
+
+    print("Model response: ", end="", flush=True)
 
     tool_calls = []
     last_chunk_type = None
